@@ -43,6 +43,7 @@ Then edit `.env` and set:
 
 - `AGENT_TOKEN` — a strong bearer token (e.g. `openssl rand -hex 32`). Required.
 - `TUNNEL_HOSTNAME` — the public hostname you will serve from (e.g. `mac.example.com`). Required.
+- `TUNNEL_NAME` — the name of this Mac's Cloudflare Tunnel (default `macos-mcp`).
 - `PORT` — local port (default `3847`).
 - `ALLOWED_PATHS` — comma-separated filesystem roots the file tools may touch.
 - `LOG_DIR` — where logs are written.
@@ -78,10 +79,30 @@ The recommended way to reach the server from outside the machine is a
 so the port is never opened directly to the internet.
 
 ```bash
-export TUNNEL_HOSTNAME=mac.example.com
+# uses TUNNEL_HOSTNAME and TUNNEL_NAME from .env
 ./scripts/tunnel-setup.sh       # creates the tunnel + DNS route
 ./scripts/launchd-install.sh    # installs launchd services to keep it running
 ```
+
+### Adding a second Mac
+
+Every Mac needs its own tunnel, hostname and `AGENT_TOKEN`. On the second Mac:
+
+```bash
+TUNNEL_HOSTNAME=second-mac.example.com TUNNEL_NAME=macos-mcp-second ./scripts/install.sh
+./scripts/tunnel-setup.sh
+./scripts/launchd-install.sh
+```
+
+- Don't copy `.env` or `~/.cloudflared/*.json` from the first Mac.
+- `tunnel-setup.sh` stops if the tunnel name belongs to another Mac or the
+  hostname already points somewhere else. The first Mac is not changed.
+- Grant Accessibility, Screen Recording and Automation permissions on the
+  second Mac too; they are per machine.
+- In Fermi, leave `MACOS_MCP_URL` and `MACOS_MCP_TOKEN` as they are: they belong
+  to the first Mac. Add the second one to `MACOS_MCP_EXTRA_MACS`, a JSON secret
+  (needs a Fermi version that supports it):
+  `{"second":{"url":"https://second-mac.example.com","token":"<its AGENT_TOKEN>"}}`.
 
 ## ⚠️ Security
 

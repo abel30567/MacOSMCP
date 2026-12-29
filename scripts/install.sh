@@ -25,6 +25,25 @@ EOF
   echo ""
 fi
 
+# Adds NAME=value to .env if .env has no value for NAME yet
+add_to_env() {
+  if grep -q "^$1=." .env; then return; fi
+  [ -z "$(tail -c 1 .env)" ] || echo >> .env
+  echo "$1=$2" >> .env
+}
+
+if ! grep -q "^TUNNEL_HOSTNAME=." .env; then
+  if [ -z "${TUNNEL_HOSTNAME:-}" ] && [ -t 0 ]; then
+    read -r -p "Public hostname for this Mac (e.g. mac.example.com): " TUNNEL_HOSTNAME
+  fi
+  if [ -n "${TUNNEL_HOSTNAME:-}" ]; then
+    add_to_env TUNNEL_HOSTNAME "$TUNNEL_HOSTNAME"
+  else
+    echo "IMPORTANT: Set TUNNEL_HOSTNAME in .env; the server does not start without it"
+  fi
+fi
+[ -z "${TUNNEL_NAME:-}" ] || add_to_env TUNNEL_NAME "$TUNNEL_NAME"
+
 echo "Installing Node dependencies..."
 bun install
 
