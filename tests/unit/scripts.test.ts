@@ -219,6 +219,15 @@ describe('install.sh', () => {
 		expect(env()).toBe('AGENT_TOKEN=keep-me\n')
 	})
 
+	test('needs Homebrew only for tools that are missing', () => {
+		rmSync(join(bin, 'brew'))
+		expect(run('install.sh').code).toBe(1)
+		expect(existsSync(join(project, '.env'))).toBe(false)
+		fake('cliclick', 'exit 0')
+		expect(run('install.sh').code).toBe(0)
+		expect(env()).toContain('AGENT_TOKEN=')
+	})
+
 	test('says what is missing if there is no hostname and nobody to ask', () => {
 		const { code, out } = run('install.sh')
 		expect(code).toBe(0)
@@ -229,9 +238,14 @@ describe('install.sh', () => {
 test('launchd-install.sh uses the installed cloudflared and finds Homebrew tools', () => {
 	dotenv('')
 	writeFileSync(tunnelConfig(), '')
-	expect(run('launchd-install.sh').code).toBe(0)
+	const tools = join(home, '.local', 'bin')
+	mkdirSync(tools, { recursive: true })
+	writeFileSync(join(tools, 'cliclick'), '', { mode: 0o755 })
+	const PATH = `${bin}:${tools}:/usr/bin:/bin`
+	expect(run('launchd-install.sh', { PATH }).code).toBe(0)
 	const plist = (name: string) =>
 		readFileSync(join(home, 'Library', 'LaunchAgents', `com.macos-mcp.${name}.plist`), 'utf8')
 	expect(plist('tunnel')).toContain(`<string>${join(bin, 'cloudflared')}</string>`)
+	expect(plist('agent')).toContain(`:${tools}</string>`)
 	expect(plist('agent')).toMatch(/<string>[^<]*\/opt\/homebrew\/bin:[^<]*<\/string>/)
 })

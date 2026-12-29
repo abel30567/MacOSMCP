@@ -22,7 +22,7 @@ The server registers tools spanning the following capabilities:
 
 - macOS
 - [Bun](https://bun.sh) (>= 1.1)
-- [Homebrew](https://brew.sh) (for the helper scripts)
+- `cliclick` and `cloudflared`; the install script gets missing ones with [Homebrew](https://brew.sh)
 
 ## Install
 
@@ -97,6 +97,9 @@ TUNNEL_HOSTNAME=second-mac.example.com TUNNEL_NAME=macos-mcp-second ./scripts/in
 - Don't copy `.env` or `~/.cloudflared/*.json` from the first Mac.
 - `tunnel-setup.sh` stops if the tunnel name belongs to another Mac or the
   hostname already points somewhere else. The first Mac is not changed.
+- If the tunnel is managed in the Cloudflare dashboard (`cloudflared --token-file`),
+  skip `tunnel-setup.sh` and `launchd-install.sh`: they are for a tunnel with a
+  local config file.
 - Grant Accessibility, Screen Recording and Automation permissions on the
   second Mac too; they are per machine.
 - In Fermi, leave `MACOS_MCP_URL` and `MACOS_MCP_TOKEN` as they are: they belong

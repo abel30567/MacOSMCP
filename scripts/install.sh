@@ -3,10 +3,15 @@ set -euo pipefail
 
 echo "=== MacOSMCP Install ==="
 
-command -v brew >/dev/null 2>&1 || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
-
-echo "Installing system dependencies..."
-brew install cliclick cloudflared 2>/dev/null || true
+# Homebrew is only needed for tools that are not installed yet
+if ! command -v cliclick >/dev/null 2>&1 || ! command -v cloudflared >/dev/null 2>&1; then
+  command -v brew >/dev/null 2>&1 || {
+    echo "Install cliclick and cloudflared, or Homebrew to get them: https://brew.sh"
+    exit 1
+  }
+  echo "Installing system dependencies..."
+  brew install cliclick cloudflared 2>/dev/null || true
+fi
 
 mkdir -p ~/.macos-mcp
 

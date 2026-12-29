@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BUN_PATH="$(which bun)"
 CLOUDFLARED_PATH="$(command -v cloudflared)" || { echo "Install cloudflared: brew install cloudflared"; exit 1; }
+CLICLICK_PATH="$(command -v cliclick || echo /usr/local/bin/cliclick)"
 USER_HOME="$HOME"
 TUNNEL_CONFIG="$HOME/.cloudflared/config-macos-mcp.yml"
 
@@ -37,7 +38,7 @@ cat > "$AGENT_PLIST" <<EOF
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$BUN_PATH")</string>
+		<string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$BUN_PATH"):$(dirname "$CLICLICK_PATH")</string>
 		<key>HOME</key>
 		<string>$USER_HOME</string>
 	</dict>
