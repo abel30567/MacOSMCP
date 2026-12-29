@@ -40,6 +40,8 @@ const calls = () =>
 	existsSync(join(root, 'calls')) ? readFileSync(join(root, 'calls'), 'utf8') : ''
 const dotenv = (text: string) => writeFileSync(join(project, '.env'), text)
 const tunnels = (text: string) => writeFileSync(join(root, 'tunnels'), text)
+const alive = (pid: string) => Bun.spawnSync(['/bin/kill', '-0', pid]).exitCode === 0
+const testProcesses = () => readFileSync(join(root, 'pids'), 'utf8').trim().split('\n')
 const tunnelConfig = () => join(home, '.cloudflared', 'config-macos-mcp.yml')
 
 beforeEach(() => {
@@ -58,12 +60,18 @@ beforeEach(() => {
 		'cloudflared',
 		`case "$2 $3" in
   "list "*) [ ! -f "${root}/list-fails" ] || exit 1; echo "ID NAME CREATED CONNECTIONS"; cat "${root}/tunnels" ;;
-  "create "*) echo "${SECOND} $3 2026-01-01T00:00:00Z" >> "${root}/tunnels"; touch "$HOME/.cloudflared/${SECOND}.json" ;;
+  "create "*) [ ! -f "${root}/create-fails" ] || exit 1; echo "${SECOND} $3 2026-01-01T00:00:00Z" >> "${root}/tunnels"; touch "$HOME/.cloudflared/${SECOND}.json" ;;
   "route dns") [ ! -f "${root}/dns-fails" ] || { echo "record already exists" >&2; exit 1; } ;;
+  "--config "*) echo $PPID > "${root}/script"; echo $$ >> "${root}/pids"; exec /bin/sleep 30 ;;
 esac`,
 	)
-	for (const name of ['bun', 'brew', 'launchctl', 'sleep']) fake(name, 'exit 0')
-	fake('curl', `echo '{"ok":true}'`)
+	for (const name of ['brew', 'launchctl', 'sleep']) fake(name, 'exit 0')
+	fake('bun', `[ "$1" != src/index.ts ] || { echo $$ >> "${root}/pids"; exec /bin/sleep 30; }`)
+	// Slow enough for both processes to have started
+	fake(
+		'curl',
+		`/bin/sleep 0.3; [ ! -f "${root}/interrupt" ] || { kill -TERM "$(cat "${root}/script")"; exit; }; echo '{"ok":true}'`,
+	)
 })
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -71,7 +79,9 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('tunnel-setup.sh', () => {
 	test('reuses the default tunnel of this Mac, not one whose name only starts the same', () => {
 		dotenv('TUNNEL_HOSTNAME=first.example.com\n')
-		tunnels(`${SECOND} macos-mcp-second x\n${FIRST} macos-mcp x\n`)
+		tunnels(
+			`${SECOND} macos-mcp-second 2026-01-01T00:00:00Z\n${FIRST} macos-mcp 2026-01-01T00:00:00Z\n`,
+		)
 		writeFileSync(join(home, '.cloudflared', `${FIRST}.json`), '')
 		const { code, out } = run('tunnel-setup.sh')
 		expect(out).toContain('Setup Complete')
@@ -81,11 +91,35 @@ describe('tunnel-setup.sh', () => {
 		const config = readFileSync(tunnelConfig(), 'utf8')
 		expect(config).toContain(`tunnel: ${FIRST}\n`)
 		expect(config).toContain('hostname: first.example.com')
+		expect(testProcesses()).toHaveLength(2)
+		expect(testProcesses().filter(alive)).toEqual([])
+	})
+
+	test('leaves no test process behind when it is stopped', () => {
+		dotenv('TUNNEL_HOSTNAME=first.example.com\n')
+		writeFileSync(join(root, 'interrupt'), '')
+		expect(run('tunnel-setup.sh').out).not.toContain('Setup Complete')
+		expect(testProcesses()).toHaveLength(2)
+		expect(testProcesses().filter(alive)).toEqual([])
+	})
+
+	test('is not confused by a tunnel whose name starts with the same word', () => {
+		dotenv('TUNNEL_HOSTNAME=first.example.com\n')
+		tunnels(`${FIRST} macos-mcp old 2026-01-01T00:00:00Z\n`)
+		expect(run('tunnel-setup.sh').code).toBe(0)
+		expect(readFileSync(tunnelConfig(), 'utf8')).toContain(`tunnel: ${SECOND}\n`)
+	})
+
+	test('stops if the tunnel cannot be created', () => {
+		dotenv('TUNNEL_HOSTNAME=first.example.com\n')
+		writeFileSync(join(root, 'create-fails'), '')
+		expect(run('tunnel-setup.sh').code).not.toBe(0)
+		expect(calls()).not.toContain('route dns')
 	})
 
 	test('creates a tunnel with the name from .env next to the first one', () => {
 		dotenv('TUNNEL_HOSTNAME=second.example.com\nTUNNEL_NAME=macos-mcp-second\n')
-		tunnels(`${FIRST} macos-mcp x\n`)
+		tunnels(`${FIRST} macos-mcp 2026-01-01T00:00:00Z\n`)
 		expect(run('tunnel-setup.sh').code).toBe(0)
 		expect(calls()).toContain('tunnel create macos-mcp-second')
 		expect(calls()).toContain(`tunnel route dns ${SECOND} second.example.com`)
@@ -103,7 +137,7 @@ describe('tunnel-setup.sh', () => {
 
 	test('stops if the tunnel belongs to another Mac', () => {
 		dotenv('TUNNEL_HOSTNAME=second.example.com\n')
-		tunnels(`${FIRST} macos-mcp x\n`)
+		tunnels(`${FIRST} macos-mcp 2026-01-01T00:00:00Z\n`)
 		const { code, out } = run('tunnel-setup.sh')
 		expect(code).toBe(1)
 		expect(out).toContain('belongs to another Mac')
@@ -127,16 +161,20 @@ describe('tunnel-setup.sh', () => {
 		expect(calls()).not.toContain('tunnel create')
 	})
 
-	test.each(['PORT=3847\n', 'TUNNEL_HOSTNAME=mac.example.com\n'])(
-		'needs a real hostname (%j)',
-		(env) => {
-			dotenv(env)
-			const { code, out } = run('tunnel-setup.sh')
-			expect(code).toBe(1)
-			expect(out).toContain('Set TUNNEL_HOSTNAME')
-			expect(calls()).toBe('')
-		},
-	)
+	test.each([
+		'PORT=3847\n',
+		'TUNNEL_HOSTNAME=\n',
+		'TUNNEL_HOSTNAME=mac.example.com\n',
+		'TUNNEL_HOSTNAME=https://first.example.com\n',
+		'TUNNEL_HOSTNAME=first.example.com\nTUNNEL_NAME=-f\n',
+		'TUNNEL_HOSTNAME=first.example.com\nTUNNEL_NAME="a b"\n',
+	])('rejects a missing or unusable hostname or name before doing anything (%j)', (env) => {
+		dotenv(env)
+		const { code, out } = run('tunnel-setup.sh')
+		expect(code).toBe(1)
+		expect(out).toMatch(/Set TUNNEL_HOSTNAME|must be a plain hostname|may only contain/)
+		expect(calls()).toBe('')
+	})
 })
 
 describe('install.sh', () => {
@@ -155,11 +193,30 @@ describe('install.sh', () => {
 		expect(env()).toBe('AGENT_TOKEN=keep-me\nTUNNEL_HOSTNAME=first.example.com\n')
 	})
 
-	test('leaves a complete .env alone', () => {
-		const complete = 'AGENT_TOKEN=keep-me\nTUNNEL_HOSTNAME=first.example.com\n'
+	test.each(['', '""', 'mac.example.com'])('replaces an empty or example hostname (%j)', (old) => {
+		dotenv(`AGENT_TOKEN=keep-me\nTUNNEL_HOSTNAME=${old}\nPORT=3847\n`)
+		expect(run('install.sh', { TUNNEL_HOSTNAME: 'first.example.com' }).code).toBe(0)
+		expect(env()).toBe('AGENT_TOKEN=keep-me\nPORT=3847\nTUNNEL_HOSTNAME=first.example.com\n')
+	})
+
+	test('keeps values that are already set and says so', () => {
+		const complete = 'AGENT_TOKEN=keep-me\nTUNNEL_HOSTNAME=first.example.com\nTUNNEL_NAME=one\n'
 		dotenv(complete)
-		expect(run('install.sh', { TUNNEL_HOSTNAME: 'other.example.com' }).code).toBe(0)
+		const { code, out } = run('install.sh', {
+			TUNNEL_HOSTNAME: 'other.example.com',
+			TUNNEL_NAME: 'two',
+		})
+		expect(code).toBe(0)
+		expect(out).toContain('Kept TUNNEL_HOSTNAME=first.example.com')
+		expect(out).toContain('Kept TUNNEL_NAME=one')
+		expect(out).not.toContain('keep-me')
 		expect(env()).toBe(complete)
+	})
+
+	test('refuses a value that would break .env', () => {
+		dotenv('AGENT_TOKEN=keep-me\n')
+		expect(run('install.sh', { TUNNEL_HOSTNAME: 'my host.example.com' }).code).toBe(1)
+		expect(env()).toBe('AGENT_TOKEN=keep-me\n')
 	})
 
 	test('says what is missing if there is no hostname and nobody to ask', () => {

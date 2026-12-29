@@ -18,7 +18,10 @@ if [ -z "$HOSTNAME" ] || [ "$HOSTNAME" = "mac.example.com" ]; then
   exit 1
 fi
 case "$TUNNEL_NAME" in
-  *[!A-Za-z0-9_-]*) echo "TUNNEL_NAME may only contain letters, digits, - and _"; exit 1 ;;
+  -*|*[!A-Za-z0-9_-]*) echo "TUNNEL_NAME may only contain letters, digits, - and _"; exit 1 ;;
+esac
+case "$HOSTNAME" in
+  -*|*[!A-Za-z0-9.-]*) echo "TUNNEL_HOSTNAME must be a plain hostname, without https://"; exit 1 ;;
 esac
 
 echo "=== MacOSMCP Tunnel Setup ==="
@@ -35,8 +38,9 @@ if [ ! -f "$CONFIG_DIR/cert.pem" ]; then
 fi
 
 # Step 3: Create tunnel if it doesn't exist
+# The date after the name tells "macos-mcp" from a tunnel called "macos-mcp old"
 tunnel_id() {
-  cloudflared tunnel list | awk -v name="$TUNNEL_NAME" '$2 == name { print $1 }'
+  cloudflared tunnel list | awk -v name="$TUNNEL_NAME" '$2 == name && $3 ~ /^[0-9][0-9][0-9][0-9]-/ { print $1 }'
 }
 TUNNEL_ID=$(tunnel_id)
 if [ -n "$TUNNEL_ID" ]; then
@@ -83,6 +87,9 @@ echo "  Config written to $TUNNEL_CONFIG"
 # Step 6: Test tunnel connectivity
 echo ""
 echo "Step 4: Testing tunnel..."
+TUNNEL_PID=""
+SERVER_PID=""
+trap 'kill $SERVER_PID $TUNNEL_PID 2>/dev/null || true' EXIT
 cloudflared tunnel --config "$TUNNEL_CONFIG" run &
 TUNNEL_PID=$!
 sleep 5

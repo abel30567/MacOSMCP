@@ -25,23 +25,35 @@ EOF
   echo ""
 fi
 
-# Adds NAME=value to .env if .env has no value for NAME yet
-add_to_env() {
-  if grep -q "^$1=." .env; then return; fi
-  [ -z "$(tail -c 1 .env)" ] || echo >> .env
-  echo "$1=$2" >> .env
+# The value .env gives NAME; empty if it has none or still the example hostname
+env_value() {
+  (unset "$1"; source ./.env; if [ "${!1:-}" != "mac.example.com" ]; then echo "${!1:-}"; fi)
 }
 
-if ! grep -q "^TUNNEL_HOSTNAME=." .env; then
-  if [ -z "${TUNNEL_HOSTNAME:-}" ] && [ -t 0 ]; then
+# Writes NAME=value to .env unless .env already has a value for NAME
+add_to_env() {
+  local current rest
+  current="$(env_value "$1")"
+  if [ -n "$current" ]; then
+    [ "$current" = "$2" ] || echo "Kept $1=$current from .env; edit .env to change it to $2"
+    return
+  fi
+  case "$2" in
+    -*|*[!A-Za-z0-9._-]*) echo "Not a valid $1: $2"; exit 1 ;;
+  esac
+  rest="$(grep -v "^$1=" .env || true)"
+  printf '%s\n%s=%s\n' "$rest" "$1" "$2" > .env
+}
+
+if [ -z "${TUNNEL_HOSTNAME:-}" ] && [ -z "$(env_value TUNNEL_HOSTNAME)" ]; then
+  if [ -t 0 ]; then
     read -r -p "Public hostname for this Mac (e.g. mac.example.com): " TUNNEL_HOSTNAME
   fi
-  if [ -n "${TUNNEL_HOSTNAME:-}" ]; then
-    add_to_env TUNNEL_HOSTNAME "$TUNNEL_HOSTNAME"
-  else
+  if [ -z "${TUNNEL_HOSTNAME:-}" ]; then
     echo "IMPORTANT: Set TUNNEL_HOSTNAME in .env; the server does not start without it"
   fi
 fi
+[ -z "${TUNNEL_HOSTNAME:-}" ] || add_to_env TUNNEL_HOSTNAME "$TUNNEL_HOSTNAME"
 [ -z "${TUNNEL_NAME:-}" ] || add_to_env TUNNEL_NAME "$TUNNEL_NAME"
 
 echo "Installing Node dependencies..."
