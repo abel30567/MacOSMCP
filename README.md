@@ -99,7 +99,8 @@ TUNNEL_HOSTNAME=second-mac.example.com TUNNEL_NAME=macos-mcp-second ./scripts/in
   hostname already points somewhere else. The first Mac is not changed.
 - If the tunnel is managed in the Cloudflare dashboard (`cloudflared --token-file`),
   skip `tunnel-setup.sh` and `launchd-install.sh`: they are for a tunnel with a
-  local config file.
+  local config file. Point the tunnel at `http://127.0.0.1:3847` and start the
+  server at login with your own launchd agent that runs `scripts/start.sh`.
 - Grant Accessibility, Screen Recording and Automation permissions on the
   second Mac too; they are per machine.
 - In Fermi, leave `MACOS_MCP_URL` and `MACOS_MCP_TOKEN` as they are: they belong

@@ -219,6 +219,20 @@ describe('install.sh', () => {
 		expect(env()).toBe('AGENT_TOKEN=keep-me\n')
 	})
 
+	test.each(['A="unclosed\n', 'A=$NOT_SET\n'])('stops at a broken .env (%j)', (broken) => {
+		dotenv(broken)
+		const { code, out } = run('install.sh', { TUNNEL_HOSTNAME: 'first.example.com' })
+		expect(code).toBe(1)
+		expect(out).toContain('Fix .env first')
+		expect(env()).toBe(broken)
+	})
+
+	test('keeps the content of a .env with a NUL byte', () => {
+		dotenv('AGENT_TOKEN=keep-me\nA=x\0y\n')
+		run('install.sh', { TUNNEL_HOSTNAME: 'first.example.com' })
+		expect(env()).toContain('AGENT_TOKEN=keep-me\n')
+	})
+
 	test('needs Homebrew only for tools that are missing', () => {
 		rmSync(join(bin, 'brew'))
 		expect(run('install.sh').code).toBe(1)

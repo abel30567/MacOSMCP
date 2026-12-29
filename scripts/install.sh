@@ -30,6 +30,8 @@ EOF
   echo ""
 fi
 
+(source ./.env) || { echo "Fix .env first: it cannot be read as shell variables"; exit 1; }
+
 # The value .env gives NAME; empty if it has none or still the example hostname
 env_value() {
   (unset "$1"; source ./.env; if [ "${!1:-}" != "mac.example.com" ]; then echo "${!1:-}"; fi)
@@ -46,7 +48,7 @@ add_to_env() {
   case "$2" in
     -*|*[!A-Za-z0-9._-]*) echo "Not a valid $1: $2"; exit 1 ;;
   esac
-  rest="$(grep -v "^$1=" .env || true)"
+  rest="$(grep -av "^$1=" .env || true)"
   printf '%s\n%s=%s\n' "$rest" "$1" "$2" > .env
 }
 
